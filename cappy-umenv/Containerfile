@@ -7,6 +7,22 @@ COPY . /var/um/env
 # craft DNF transaction
 RUN dnf copr enable -y lizardbyte/beta
 
+# 1Password's browser helper is setgid onepassword and refuses to start without it:
+# BrowserSupport aborts with "running without libc's security" if the bit is dropped,
+# and the browser extension fails with BinaryPermissions when the group doesn't
+# resolve. This image inherits from a base that already carried an "onepassword"
+# group with a dynamic GID, and systemd-sysusers never changes an existing one, so
+# create them with the GIDs the RPM's %post/%attr entries expect before installing.
+RUN set -eu; \
+    for entry in onepassword:5010 onepassword-mcp:5011 onepassword-cli:5013; do \
+      name="${entry%:*}"; gid="${entry#*:}"; \
+      if getent group "$name" >/dev/null; then \
+        [ "$(getent group "$name" | cut -d: -f3)" = "$gid" ] || groupmod -g "$gid" "$name"; \
+      else \
+        groupadd -g "$gid" "$name"; \
+      fi; \
+    done
+
 # Insert your changes here, the following RUN directive commits changes from environment.toml
 RUN --mount=type=cache,target=/var/cache \
     um env apply-changes
